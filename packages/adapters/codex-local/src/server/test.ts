@@ -9,13 +9,13 @@ import {
   asStringArray,
   parseObject,
   ensureAbsoluteDirectory,
-  ensureCommandResolvable,
   ensurePathInEnv,
   runChildProcess,
 } from "@paperclipai/adapter-utils/server-utils";
 import path from "node:path";
 import { parseCodexJsonl } from "./parse.js";
 import { codexHomeDir, readCodexAuthInfo } from "./quota.js";
+import { ensureCodexCommandResolvable } from "./command.js";
 
 function summarizeStatus(checks: AdapterEnvironmentCheck[]): AdapterEnvironmentTestResult["status"] {
   if (checks.some((check) => check.level === "error")) return "fail";
@@ -82,12 +82,14 @@ export async function testEnvironment(
     if (typeof value === "string") env[key] = value;
   }
   const runtimeEnv = ensurePathInEnv({ ...process.env, ...env });
+  let resolvedCommand: string | null = null;
   try {
-    await ensureCommandResolvable(command, cwd, runtimeEnv);
+    resolvedCommand = await ensureCodexCommandResolvable(command, cwd, runtimeEnv);
     checks.push({
       code: "codex_command_resolvable",
       level: "info",
       message: `Command is executable: ${command}`,
+      ...(resolvedCommand !== command ? { detail: resolvedCommand } : {}),
     });
   } catch (err) {
     checks.push({
@@ -168,7 +170,7 @@ export async function testEnvironment(
 
       const probe = await runChildProcess(
         `codex-envtest-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        command,
+        resolvedCommand ?? command,
         args,
         {
           cwd,

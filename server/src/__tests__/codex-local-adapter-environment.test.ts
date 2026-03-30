@@ -99,6 +99,47 @@ describe("codex_local environment diagnostics", () => {
     }
   });
 
+  it("resolves `codex` through the Paperclip fallback command path when PATH does not include it", async () => {
+    const root = path.join(
+      os.tmpdir(),
+      `paperclip-codex-fallback-probe-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    );
+    const binDir = path.join(root, "bin");
+    const cwd = path.join(root, "workspace");
+    const fakeCodex = path.join(binDir, "codex");
+    const script = `#!${process.execPath}
+console.log(JSON.stringify({ type: "thread.started", thread_id: "test-thread" }));
+console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "hello" } }));
+console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } }));
+`;
+
+    try {
+      await fs.mkdir(binDir, { recursive: true });
+      await fs.writeFile(fakeCodex, script, "utf8");
+      await fs.chmod(fakeCodex, 0o755);
+
+      const result = await testEnvironment({
+        companyId: "company-1",
+        adapterType: "codex_local",
+        config: {
+          command: "codex",
+          cwd,
+          env: {
+            OPENAI_API_KEY: "test-key",
+            PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+            PAPERCLIP_CODEX_COMMAND_FALLBACK: fakeCodex,
+          },
+        },
+      });
+
+      expect(result.status).toBe("pass");
+      expect(result.checks.some((check) => check.code === "codex_hello_probe_passed")).toBe(true);
+      expect(result.checks.find((check) => check.code === "codex_command_resolvable")?.detail).toBe(fakeCodex);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   itWindows("runs the hello probe when Codex is available via a Windows .cmd wrapper", async () => {
     const root = path.join(
       os.tmpdir(),
